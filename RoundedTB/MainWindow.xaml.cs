@@ -318,29 +318,8 @@ namespace RoundedTB
             }
 
             // Get whether or not taskbar is centred
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"))
-                {
-                    if (key != null)
-                    {
-                        int val = (int)key.GetValue("TaskbarAl");
-                        if (val == 1)
-                        {
-                            isCentred = true;
-                        }
-                        else
-                        {
-                            isCentred = false;
-                        }
-                        interaction.AddLog($"Taskbar centred? {isCentred}");
-                    }
-                }
-            }
-            catch (Exception aaaa)
-            {
-                interaction.AddLog(aaaa.Message);
-            }
+            isCentred = Taskbar.CheckIfCentred();
+            interaction.AddLog($"Taskbar centred? {isCentred}");
             if (!isWindows11)
             {
                 activeSettings.IsCentred = false;

@@ -309,6 +309,7 @@ namespace RoundedTB
                                     // Add the rect changes to the temporary list of taskbars
                                     taskbars[current].TaskbarRect = newTaskbar.TaskbarRect;
                                     taskbars[current].AppListRect = newTaskbar.AppListRect;
+                                    taskbars[current].AppListRectFromXaml = newTaskbar.AppListRectFromXaml;
                                     taskbars[current].TrayRect = newTaskbar.TrayRect;
                                     Taskbar.UpdateSimpleTaskbar(taskbars[current], effectiveSettings);
                                     mw.interaction.AddLog($"Updated taskbar {current} simply");
@@ -320,6 +321,7 @@ namespace RoundedTB
                                         // Add the rect changes to the temporary list of taskbars
                                         taskbars[current].TaskbarRect = newTaskbar.TaskbarRect;
                                         taskbars[current].AppListRect = newTaskbar.AppListRect;
+                                        taskbars[current].AppListRectFromXaml = newTaskbar.AppListRectFromXaml;
                                         taskbars[current].TrayRect = newTaskbar.TrayRect;
                                         Taskbar.UpdateDynamicTaskbar(taskbars[current], effectiveSettings);
                                         mw.interaction.AddLog($"Updated taskbar {current} dynamically");
