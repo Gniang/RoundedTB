@@ -214,6 +214,7 @@ namespace RoundedTB
             public bool FillOnTaskSwitch { get; set; }
             public bool ShowSegmentsOnHover { get; set; }
             public int AutoHide { get; set; }
+            public int TrayIconColor { get; set; } // 0 = match the taskbar theme, 1 = white, 2 = black
 
             /// <summary>
             /// Copy used for transient, non-persisted overrides (e.g. hover state) so that runtime
