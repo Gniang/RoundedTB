@@ -22,12 +22,8 @@ The Microsoft Store's RoundedTB is not mine. It's the [original version](https:/
 - TranslucentTB compatibility.
 - Rounded corners are not antialiased.
   - Due to a Windows limitation. ([#4](https://github.com/torchgm/RoundedTB/issues/4))
-- Dynamic mode won't hide the left side of the taskbar if fisrst started(the taskbar alignment has never been changed).
-  - This can be worked around by changing the alignment to Left and back to Center. ([#98](https://github.com/torchgm/RoundedTB/issues/98)) 
 - When using dynamic mode, the taskbar may occasionally become too large, too small or not update.
   - This can usually be fixed by moving a window to or from that monitor or briefly changing the taskbar alignment.
-- Dynamic mode may not be released when RoundedTB is exited.
-  - Restarting RoundedTB doesn't help, try restarting the PC.
 - The top of the taskbar is not rounded.
   - Set the top margin to a larger value (30-50?) , you can adjust the appearance in that session. But it may be a different value when restarted the Windows.
 
