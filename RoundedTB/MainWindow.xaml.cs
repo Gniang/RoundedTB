@@ -51,6 +51,7 @@ namespace RoundedTB
         public bool isCentred = false;
         public bool isAlreadyRunning = false;
         private bool taskbarsRestored = false;
+        private bool? trayIconIsLight = null;
 
         // Restart bookkeeping for the taskbar worker. An unhandled exception used to end the
         // loop silently, leaving the app running but doing nothing at all.
@@ -336,6 +337,7 @@ namespace RoundedTB
             showSegmentsOnHoverCheckBox.IsChecked = activeSettings.ShowSegmentsOnHover;
             compositionFixCheckBox.IsChecked = activeSettings.CompositionCompat;
             autoHideComboBox.SelectedIndex = activeSettings.AutoHide;
+            trayIconColorComboBox.SelectedIndex = activeSettings.TrayIconColor is >= 0 and <= 2 ? activeSettings.TrayIconColor : 0;
             widgetWidthInput.Text = activeSettings.WidgetsWidth.ToString();
             clockWidthInput.Text = activeSettings.ClockWidth.ToString();
             taskbarDetails = Taskbar.GenerateTaskbarInfo(isWindows11);
@@ -555,28 +557,32 @@ namespace RoundedTB
 
         public void TrayIconCheck(bool isForceReset)
         {
-            Uri resLight = new("pack://application:,,,/res/traylight.ico");
-            Uri resDark = new("pack://application:,,,/res/traydark.ico");
-
-            if (false)
+            // TrayLight.ico is the dark glyph for a light taskbar, TrayDark.ico the white one for a dark taskbar.
+            bool isLight = activeSettings.TrayIconColor switch
             {
-                // TODO: Show system theme mode icon.
-                bool cuurentIsLightMode = IsThemeLightMode();
-                if (cuurentIsLightMode)
-                {
-                    mainTitleBar.NotifyIconImage = System.Windows.Media.Imaging.BitmapFrame.Create(
-                        new System.Windows.Media.Imaging.BitmapImage(resLight));
-                }
-                else
-                {
-                    mainTitleBar.NotifyIconImage = System.Windows.Media.Imaging.BitmapFrame.Create(
-                        new System.Windows.Media.Imaging.BitmapImage(resDark));
-                }
+                1 => false,
+                2 => true,
+                _ => IsThemeLightMode(),
+            };
+            if (trayIconIsLight != isLight)
+            {
+                trayIconIsLight = isLight;
+                Uri icon = new(isLight ? "pack://application:,,,/res/traylight.ico" : "pack://application:,,,/res/traydark.ico");
+                mainTitleBar.NotifyIconImage = System.Windows.Media.Imaging.BitmapFrame.Create(icon);
+                isForceReset = true;
             }
             if (isForceReset)
             {
-
                 mainTitleBar.ResetIcon();
+            }
+        }
+
+        private void SystemEvents_UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            // Switching between light and dark mode arrives as a General change.
+            if (e.Category == UserPreferenceCategory.General)
+            {
+                Dispatcher.BeginInvoke(new Action(() => interaction.RefreshUiTray(false)));
             }
         }
 
@@ -595,11 +601,8 @@ namespace RoundedTB
         }
         private static bool IsThemeLightModeForWin11()
         {
-            RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            int sysLightTheme = (int)key.GetValue("SystemUsesLightTheme");
-
-            bool isLight = (sysLightTheme == 1);
-            return isLight;
+            using RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("SystemUsesLightTheme") is int sysLightTheme && sysLightTheme == 1;
         }
 
 
@@ -633,6 +636,7 @@ namespace RoundedTB
             activeSettings.ClockWidth = clockWidth;
 
             activeSettings.AutoHide = autoHideComboBox.SelectedIndex;
+            activeSettings.TrayIconColor = trayIconColorComboBox.SelectedIndex;
             activeSettings.IsDynamic = (bool)dynamicCheckBox.IsChecked;
             activeSettings.IsCentred = Taskbar.CheckIfCentred();
             activeSettings.ShowTray = (bool)showTrayCheckBox.IsChecked;
@@ -1059,6 +1063,13 @@ namespace RoundedTB
             Debug.WriteLine(System.Windows.Forms.Keys.J.GetHashCode());
             Visibility = Visibility.Hidden;
             Opacity = 1;
+            SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
+            base.OnClosed(e);
         }
 
         private void splitHelpButton_Click(object sender, RoutedEventArgs e)
