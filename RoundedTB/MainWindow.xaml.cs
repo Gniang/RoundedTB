@@ -696,12 +696,9 @@ namespace RoundedTB
         /// <summary>
         /// Stops the background worker and returns every taskbar to its unmodified state.
         ///
-        /// Safe to call more than once, because there are two ways out of the app and only
-        /// one of them goes through OnClosing's "really closing" branch: the title bar's
-        /// close button has ApplicationNavigation="True", so WPF-UI calls
-        /// Application.Shutdown() directly and OnClosing still sees shouldReallyDieNoReally
-        /// as false. App.OnExit therefore calls this as a backstop - without it, the window
-        /// regions survive the process and the taskbar stays clipped.
+        /// Safe to call more than once. OnClosing calls it when really closing, and App.OnExit
+        /// calls it again as a backstop for exits that skip OnClosing (Application.Shutdown()) -
+        /// without it, the window regions survive the process and the taskbar stays clipped.
         /// </summary>
         public void RestoreTaskbars()
         {
