@@ -25,35 +25,22 @@ namespace RoundedTB
         /// </returns>
         public static bool CheckIfCentred()
         {
-            bool retVal;
+            // TaskbarAl is only written once the user changes alignment; a missing value means centred on Windows 11.
+            bool defaultValue = Environment.OSVersion.Version.Build >= 22000;
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"))
                 {
-                    if (key != null)
+                    if (key?.GetValue("TaskbarAl") is int val)
                     {
-                        int val = (int)key.GetValue("TaskbarAl");
-
-                        if (val == 1)
-                        {
-                            retVal = true;
-                        }
-                        else
-                        {
-                            retVal = false;
-                        }
-                    }
-                    else
-                    {
-                        retVal = false;
+                        return val == 1;
                     }
                 }
             }
             catch (Exception)
             {
-                return false;
             }
-            return retVal;
+            return defaultValue;
         }
 
         /// <summary>
@@ -136,7 +123,8 @@ namespace RoundedTB
                 AppListHwnd = appListHwnd,
                 TaskbarRect = taskbarRectCheck,
                 TrayRect = trayRectCheck,
-                AppListRect = appListRectCheck
+                AppListRect = appListRectCheck,
+                AppListRectFromXaml = r != null
             };
         }
 
@@ -279,8 +267,17 @@ namespace RoundedTB
                 // Create region for if the taskbar is centred by take the right-to-right distance (centredDistanceFromEdge) off from both sides, as well as the margin
                 if (settings.IsCentred)
                 {
+                    int centredLeft = centredDistanceFromEdge + centredEffectiveRegion.Left;
+
+                    // If the app list doesn't fit, Windows pushes it left of centre; don't clip Start/Search.
+                    if (taskbar.AppListRectFromXaml)
+                    {
+                        int measuredLeft = taskbar.AppListRect.Left - taskbar.TaskbarRect.Left - Convert.ToInt32(2 * taskbar.ScaleFactor) + centredEffectiveRegion.Left;
+                        centredLeft = Math.Min(centredLeft, Math.Max(measuredLeft, taskbarEffectiveRegion.Left));
+                    }
+
                     workingRegion = LocalPInvoke.CreateRoundRectRgn(
-                        centredDistanceFromEdge + centredEffectiveRegion.Left,
+                        centredLeft,
                         centredEffectiveRegion.Top,
                         centredEffectiveRegion.Width - centredDistanceFromEdge,
                         centredEffectiveRegion.Height,

@@ -22,6 +22,7 @@ namespace RoundedTB
             public LocalPInvoke.RECT TaskbarRect { get; set; } // Bounding box for the taskbar
             public LocalPInvoke.RECT TrayRect { get; set; }  // Bounding box for the tray (dynamic)
             public LocalPInvoke.RECT AppListRect { get; set; } // Bounding box for the list of pinned & open apps (dynamic)
+            public bool AppListRectFromXaml { get; set; } // True when AppListRect was measured from the XAML taskbar buttons rather than MSTaskSwWClass
             public IntPtr RecoveryHrgn { get; set; } // Pointer to the recovery region for any given taskbar. Defaults to IntPtr.Zero
             public double ScaleFactor { get; set; } // The scale factor of the monitor the taskbar is on
             public string TaskbarRes { get; set; } // Resolution of the taskbar as text
@@ -46,6 +47,8 @@ namespace RoundedTB
 
             // singleton checker
             private static bool appListXamlAlreadyExists = false;
+
+            private const string WidgetsButtonAutomationId = "WidgetsButton";
 
             public bool ReloadRequired => (AppListXaml.appListXamlAlreadyExists && this._taskbarFrame == null);
 
@@ -119,6 +122,15 @@ namespace RoundedTB
                     for (int i = 0; i < len; i++)
                     {
                         child = children.GetElement(i);
+
+                        // Widgets have their own segment, so keep the Widgets button out of the app list extent.
+                        if (child.CurrentAutomationId == WidgetsButtonAutomationId)
+                        {
+                            Marshal.ReleaseComObject(child);
+                            child = null;
+                            continue;
+                        }
+
                         tagRECT r = child.CurrentBoundingRectangle;
                         if (leftRect == null || r.left < leftRect.Value.left)
                         {
