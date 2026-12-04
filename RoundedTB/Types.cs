@@ -49,6 +49,7 @@ namespace RoundedTB
             private static bool appListXamlAlreadyExists = false;
 
             private const string WidgetsButtonAutomationId = "WidgetsButton";
+            private const string SystemTrayClassNamePrefix = "SystemTray.";
 
             public bool ReloadRequired => (AppListXaml.appListXamlAlreadyExists && this._taskbarFrame == null);
 
@@ -125,6 +126,14 @@ namespace RoundedTB
 
                         // Widgets have their own segment, so keep the Widgets button out of the app list extent.
                         if (child.CurrentAutomationId == WidgetsButtonAutomationId)
+                        {
+                            Marshal.ReleaseComObject(child);
+                            child = null;
+                            continue;
+                        }
+
+                        // The tray has its own segment too, and on some builds its buttons are children of TaskbarFrame.
+                        if (child.CurrentClassName?.StartsWith(SystemTrayClassNamePrefix, StringComparison.Ordinal) == true)
                         {
                             Marshal.ReleaseComObject(child);
                             child = null;
