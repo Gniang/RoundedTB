@@ -169,6 +169,15 @@ namespace RoundedTB
                                 continue;
                             }
 
+                            // Leave the shape alone while Windows auto-hide slides the taskbar.
+                            if (Taskbar.IsSliding(newTaskbar.TaskbarRect))
+                            {
+                                Taskbar.AutoHideLog($"loop skip sliding {taskbars[current].TaskbarHwnd} top={newTaskbar.TaskbarRect.Top}");
+                                continue;
+                            }
+                            bool stripMissing = Taskbar.AutoHideStripIsMissing(taskbars[current].TaskbarHwnd, newTaskbar.TaskbarRect);
+                            if (stripMissing) Taskbar.AutoHideLog($"loop strip missing {taskbars[current].TaskbarHwnd}");
+
                             // Showhide tray on hover. The result goes into effectiveSettings, never into
                             // the persisted settings object - otherwise a WriteJSON while hovering would
                             // overwrite the user's own ShowTray/ShowWidgets choices.
@@ -298,8 +307,11 @@ namespace RoundedTB
 
 
                             // If the taskbar's overall rect has changed, update it. If it's simple, just update. If it's dynamic, check it's a valid change, then update it.
-                            if (Taskbar.TaskbarRefreshRequired(taskbars[current], newTaskbar, settings.IsDynamic) || taskbars[current].Ignored || redrawOverride)
+                            bool refreshRequired = Taskbar.TaskbarRefreshRequired(taskbars[current], newTaskbar, settings.IsDynamic);
+                            if (refreshRequired || taskbars[current].Ignored || redrawOverride || stripMissing)
                             {
+                                Taskbar.AutoHideLog($"loop refresh {taskbars[current].TaskbarHwnd} required={refreshRequired} ignored={taskbars[current].Ignored} override={redrawOverride} stripMissing={stripMissing}" +
+                                    $" tb {R(taskbars[current].TaskbarRect)}->{R(newTaskbar.TaskbarRect)} app {R(taskbars[current].AppListRect)}->{R(newTaskbar.AppListRect)} tray {R(taskbars[current].TrayRect)}->{R(newTaskbar.TrayRect)}");
                                 Debug.WriteLine($"Refresh required on taskbar {current}");
                                 taskbars[current].Ignored = false;
                                 int isFullTest = newTaskbar.TrayRect.Left - newTaskbar.AppListRect.Right;
@@ -350,6 +362,9 @@ namespace RoundedTB
                 }
             }
         }
+
+        // For the auto-hide debug log.
+        private static string R(LocalPInvoke.RECT r) => $"({r.Left},{r.Top},{r.Right},{r.Bottom})";
 
         /// <summary>
         /// Checks whether every known taskbar has the handles the main loop needs.

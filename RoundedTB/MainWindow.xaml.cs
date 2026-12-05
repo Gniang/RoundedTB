@@ -1069,6 +1069,7 @@ namespace RoundedTB
         protected override void OnClosed(EventArgs e)
         {
             SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
+            Taskbar.StopWatchingTaskbarMoves();
             base.OnClosed(e);
         }
 

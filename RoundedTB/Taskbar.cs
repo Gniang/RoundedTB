@@ -133,6 +133,7 @@ namespace RoundedTB
         /// </summary>
         public static void ResetTaskbar(Types.Taskbar taskbar, Types.Settings settings)
         {
+            ForgetShape(taskbar.TaskbarHwnd);
             LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, IntPtr.Zero, true);
             LocalPInvoke.SetLayeredWindowAttributes(taskbar.TaskbarHwnd, 0, 255, LocalPInvoke.LWA_ALPHA);
             int style = LocalPInvoke.GetWindowLong(taskbar.TaskbarHwnd, LocalPInvoke.GWL_EXSTYLE).ToInt32();
@@ -174,7 +175,7 @@ namespace RoundedTB
                 };
 
                 region = LocalPInvoke.CreateRoundRectRgn(taskbarEffectiveRegion.Left, taskbarEffectiveRegion.Top, taskbarEffectiveRegion.Width, taskbarEffectiveRegion.Height, taskbarEffectiveRegion.CornerRadius, taskbarEffectiveRegion.CornerRadius);
-                LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, region, true);
+                ApplyShape(taskbar.TaskbarHwnd, region);
                 if (settings.CompositionCompat)
                 {
                     Interaction.UpdateTranslucentTB(taskbar.TaskbarHwnd);
@@ -188,6 +189,217 @@ namespace RoundedTB
             finally
             {
                 LocalPInvoke.DeleteObject(region);
+            }
+        }
+
+        // Debug log for auto-hide experiments.
+        private static readonly System.Diagnostics.Stopwatch debugClock = System.Diagnostics.Stopwatch.StartNew();
+        public static void AutoHideLog(string message)
+        {
+            try
+            {
+                System.IO.File.AppendAllText(System.IO.Path.Combine(MainWindow.settingsFolder, "autohide-debug.log"),
+                    $"{DateTime.Now:HH:mm:ss.fff} {debugClock.ElapsedMilliseconds,8}ms [t{Environment.CurrentManagedThreadId}] {message}{Environment.NewLine}");
+            }
+            catch (Exception) { }
+        }
+
+        private enum AutoHideState { Shown, Sliding, Hidden }
+
+        // Shape per taskbar, without the auto-hide strip.
+        private static readonly Dictionary<IntPtr, IntPtr> shapes = new();
+        private static readonly Dictionary<IntPtr, AutoHideState> autoHideStates = new();
+        // Rect at the last region change; SetWindowRgn raises the same event.
+        private static readonly Dictionary<IntPtr, LocalPInvoke.RECT> lastRects = new();
+        private static LocalPInvoke.WinEventDelegate taskbarMovedCallback;
+        private static IntPtr taskbarMovedHook = IntPtr.Zero;
+
+        private static int VisibleHeight(LocalPInvoke.RECT rect, out int height)
+        {
+            height = rect.Bottom - rect.Top;
+            int screenBottom = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(rect.Left, rect.Top)).Bounds.Bottom;
+            return screenBottom - rect.Top;
+        }
+
+        // Visible height of a fully hidden taskbar, or 0.
+        private static int AutoHiddenStripHeight(LocalPInvoke.RECT rect)
+        {
+            int visible = VisibleHeight(rect, out int height);
+            return visible > 0 && visible * 16 <= height ? visible : 0;
+        }
+
+        public static bool IsAutoHidden(LocalPInvoke.RECT rect)
+        {
+            return AutoHiddenStripHeight(rect) != 0;
+        }
+
+        // True while auto-hide slides the taskbar.
+        public static bool IsSliding(LocalPInvoke.RECT rect)
+        {
+            int visible = VisibleHeight(rect, out int height);
+            return visible > 0 && visible < height && !IsAutoHidden(rect);
+        }
+
+        // Explorer can drop the strip when auto-hide is toggled.
+        public static bool AutoHideStripIsMissing(IntPtr hwnd, LocalPInvoke.RECT rect)
+        {
+            int visible = AutoHiddenStripHeight(rect);
+            if (visible == 0)
+            {
+                return false;
+            }
+            IntPtr region = LocalPInvoke.CreateRectRgn(0, 0, 0, 0);
+            IntPtr uncovered = LocalPInvoke.CreateRectRgn(0, 0, rect.Right - rect.Left, visible);
+            try
+            {
+                if (LocalPInvoke.GetWindowRgn(hwnd, region) == 0)
+                {
+                    return false;
+                }
+                // 1 = NULLREGION
+                return LocalPInvoke.CombineRgn(uncovered, uncovered, region, 4) != 1;
+            }
+            finally
+            {
+                LocalPInvoke.DeleteObject(region);
+                LocalPInvoke.DeleteObject(uncovered);
+            }
+        }
+
+        // Shape plus the on-screen strip when hidden; shape alone otherwise.
+        private static IntPtr RegionFor(IntPtr shape, LocalPInvoke.RECT rect, out AutoHideState state)
+        {
+            int visible = VisibleHeight(rect, out int height);
+            IntPtr region = LocalPInvoke.CreateRectRgn(0, 0, 0, 0);
+            LocalPInvoke.CombineRgn(region, shape, IntPtr.Zero, 5);
+            int strip = AutoHiddenStripHeight(rect);
+            if (strip != 0)
+            {
+                state = AutoHideState.Hidden;
+                IntPtr add = LocalPInvoke.CreateRectRgn(0, 0, rect.Right - rect.Left, strip);
+                LocalPInvoke.CombineRgn(region, region, add, 2);
+                LocalPInvoke.DeleteObject(add);
+            }
+            else if (visible > 0 && visible < height)
+            {
+                state = AutoHideState.Sliding;
+            }
+            else
+            {
+                state = AutoHideState.Shown;
+            }
+            return region;
+        }
+
+        // Applies the shape for the taskbar's current position.
+        private static void ApplyShape(IntPtr hwnd, IntPtr shape)
+        {
+            lock (shapes)
+            {
+                if (shapes.Remove(hwnd, out IntPtr old))
+                {
+                    LocalPInvoke.DeleteObject(old);
+                }
+                IntPtr copy = LocalPInvoke.CreateRectRgn(0, 0, 0, 0);
+                LocalPInvoke.CombineRgn(copy, shape, IntPtr.Zero, 5);
+                shapes[hwnd] = copy;
+
+                LocalPInvoke.GetWindowRect(hwnd, out LocalPInvoke.RECT rect);
+                IntPtr region = RegionFor(copy, rect, out AutoHideState state);
+                autoHideStates[hwnd] = state;
+                lastRects[hwnd] = rect;
+                long t0 = debugClock.ElapsedMilliseconds;
+                // The system owns the region after this call.
+                LocalPInvoke.SetWindowRgn(hwnd, region, true);
+                AutoHideLog($"build {hwnd} top={rect.Top} state={state} SetWindowRgn took {debugClock.ElapsedMilliseconds - t0}ms");
+            }
+        }
+
+                private static void ForgetShape(IntPtr hwnd)
+        {
+            lock (shapes)
+            {
+                if (shapes.Remove(hwnd, out IntPtr old))
+                {
+                    LocalPInvoke.DeleteObject(old);
+                }
+                autoHideStates.Remove(hwnd);
+                lastRects.Remove(hwnd);
+            }
+        }
+
+        private static uint hookedProcess;
+
+        // Re-applies the shape when explorer moves the taskbar.
+        public static void WatchTaskbarMoves(IntPtr taskbarHwnd)
+        {
+            Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                LocalPInvoke.GetWindowThreadProcessId(taskbarHwnd, out uint pid);
+                if (pid == 0 || (taskbarMovedHook != IntPtr.Zero && pid == hookedProcess))
+                {
+                    return;
+                }
+                StopWatchingTaskbarMoves();
+                lock (shapes)
+                {
+                    foreach (IntPtr shape in shapes.Values)
+                    {
+                        LocalPInvoke.DeleteObject(shape);
+                    }
+                    shapes.Clear();
+                    autoHideStates.Clear();
+                    lastRects.Clear();
+                }
+                taskbarMovedCallback ??= OnTaskbarMoved;
+                taskbarMovedHook = LocalPInvoke.SetWinEventHook(LocalPInvoke.EVENT_OBJECT_LOCATIONCHANGE, LocalPInvoke.EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, taskbarMovedCallback, pid, 0, LocalPInvoke.WINEVENT_OUTOFCONTEXT);
+                hookedProcess = pid;
+                AutoHideLog($"hook installed for pid {pid}: {taskbarMovedHook}");
+            }));
+        }
+
+        public static void StopWatchingTaskbarMoves()
+        {
+            if (taskbarMovedHook != IntPtr.Zero)
+            {
+                LocalPInvoke.UnhookWinEvent(taskbarMovedHook);
+                taskbarMovedHook = IntPtr.Zero;
+            }
+        }
+
+        private static void OnTaskbarMoved(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
+        {
+            if (idObject != 0)
+            {
+                return;
+            }
+            lock (shapes)
+            {
+                if (!shapes.TryGetValue(hwnd, out IntPtr shape))
+                {
+                    return;
+                }
+                LocalPInvoke.GetWindowRect(hwnd, out LocalPInvoke.RECT rect);
+                if (lastRects.TryGetValue(hwnd, out LocalPInvoke.RECT before) &&
+                    before.Left == rect.Left && before.Top == rect.Top && before.Right == rect.Right && before.Bottom == rect.Bottom)
+                {
+                    return;
+                }
+                lastRects[hwnd] = rect;
+                IntPtr region = RegionFor(shape, rect, out AutoHideState state);
+                autoHideStates.TryGetValue(hwnd, out AutoHideState last);
+                if (state == last && state != AutoHideState.Hidden)
+                {
+                    AutoHideLog($"hook {hwnd} top={rect.Top} {last}->{state} skipped");
+                    LocalPInvoke.DeleteObject(region);
+                    return;
+                }
+                autoHideStates[hwnd] = state;
+                long t0 = debugClock.ElapsedMilliseconds;
+                // The system owns the region after this call.
+                LocalPInvoke.SetWindowRgn(hwnd, region, true);
+                LocalPInvoke.GetWindowRect(hwnd, out LocalPInvoke.RECT after);
+                AutoHideLog($"hook {hwnd} top={rect.Top} {last}->{state} event@{time} start@{t0}ms SetWindowRgn took {debugClock.ElapsedMilliseconds - t0}ms, top after={after.Top}");
             }
         }
 
@@ -343,7 +555,7 @@ namespace RoundedTB
 
 
                 // Apply the final region to the taskbar
-                LocalPInvoke.SetWindowRgn(taskbar.TaskbarHwnd, workingRegion, true);
+                ApplyShape(taskbar.TaskbarHwnd, workingRegion);
                 if (settings.CompositionCompat)
                 {
                     Interaction.UpdateTranslucentTB(taskbar.TaskbarHwnd);
@@ -478,6 +690,7 @@ namespace RoundedTB
             List<Types.Taskbar> retVal = new List<Types.Taskbar>();
 
             IntPtr hwndMain = LocalPInvoke.FindWindowExA(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null); // Find main taskbar
+            WatchTaskbarMoves(hwndMain);
             LocalPInvoke.GetWindowRect(hwndMain, out LocalPInvoke.RECT rectMain); // Get the RECT of the main taskbar
             IntPtr hrgnMain = IntPtr.Zero; // Set recovery region to IntPtr.Zero
             IntPtr hwndTray = LocalPInvoke.FindWindowExA(hwndMain, IntPtr.Zero, "TrayNotifyWnd", null); // Get handle to the main taskbar's tray
