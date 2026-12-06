@@ -27,6 +27,12 @@ The Microsoft Store's RoundedTB is not mine. It's the [original version](https:/
 - The top of the taskbar is not rounded.
   - Set the top margin to a larger value (30-50?) , you can adjust the appearance in that session. But it may be a different value when restarted the Windows.
 
+## Reporting a problem
+- While the problem is showing, right-click the RoundedTB tray icon and choose **Save diagnostics...**. Explorer opens with the saved `rtb-diagnostics-*.txt` selected; attach it to your issue.
+  - It records your Windows build, monitors and scaling, taskbar settings, the taskbar layout RoundedTB sees, your RoundedTB settings and the end of the log. Window titles and the apps on your taskbar are not included (taskbar buttons show up as `app 1`, `app 2`, ...), and your user folder and user name are masked as `%USERPROFILE%` and `%USERNAME%`.
+- The log is `%LOCALAPPDATA%\RoundedTB\rtb.log`. The previous two runs are kept as `rtb.1.log` and `rtb.2.log`.
+- For a more detailed log, set the environment variable `ROUNDEDTB_LOG_LEVEL` to `Debug` and start RoundedTB again. Other values are `Info` (default), `Warn`, `Error` and `Off`. This is not stored in the settings file, so removing the variable turns it back off.
+
 ## Other info
 
 RoundedTB was created by torchgm. thanks.

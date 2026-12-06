@@ -303,7 +303,8 @@ namespace RoundedTB
                                 Debug.WriteLine($"Refresh required on taskbar {current}");
                                 taskbars[current].Ignored = false;
                                 int isFullTest = newTaskbar.TrayRect.Left - newTaskbar.AppListRect.Right;
-                                mw.interaction.AddLog($"Taskbar: {current} - AppList ends: {newTaskbar.AppListRect.Right} - Tray starts: {newTaskbar.TrayRect.Left} - Total gap: {isFullTest}");
+                                // Logged only when the outcome or the rects change: this branch can run every tick.
+                                string regionLogKey = $"taskbar{current}.region";
                                 if (!settings.IsDynamic || (isFullTest <= taskbars[current].ScaleFactor * 25 && isFullTest > 0 && newTaskbar.TrayRect.Left != 0))
                                 {
                                     // Add the rect changes to the temporary list of taskbars
@@ -312,11 +313,12 @@ namespace RoundedTB
                                     taskbars[current].AppListRectFromXaml = newTaskbar.AppListRectFromXaml;
                                     taskbars[current].TrayRect = newTaskbar.TrayRect;
                                     Taskbar.UpdateSimpleTaskbar(taskbars[current], effectiveSettings);
-                                    mw.interaction.AddLog($"Updated taskbar {current} simply");
+                                    string why = settings.IsDynamic ? $"app list reaches the tray (gap {isFullTest})" : "dynamic mode is off";
+                                    Logger.OnChange(regionLogKey, LogLevel.Info, $"Taskbar {current}: whole taskbar, {why}; {Taskbar.DescribeRects(newTaskbar)}");
                                 }
                                 else
                                 {
-                                    if (Taskbar.CheckDynamicUpdateIsValid(taskbars[current], newTaskbar))
+                                    if (Taskbar.CheckDynamicUpdateIsValid(taskbars[current], newTaskbar, out string rejectReason))
                                     {
                                         // Add the rect changes to the temporary list of taskbars
                                         taskbars[current].TaskbarRect = newTaskbar.TaskbarRect;
@@ -324,7 +326,12 @@ namespace RoundedTB
                                         taskbars[current].AppListRectFromXaml = newTaskbar.AppListRectFromXaml;
                                         taskbars[current].TrayRect = newTaskbar.TrayRect;
                                         Taskbar.UpdateDynamicTaskbar(taskbars[current], effectiveSettings);
-                                        mw.interaction.AddLog($"Updated taskbar {current} dynamically");
+                                        Logger.OnChange(regionLogKey, LogLevel.Info, $"Taskbar {current}: dynamic, gap {isFullTest}; {Taskbar.DescribeRects(newTaskbar)}");
+                                    }
+                                    else
+                                    {
+                                        // The old rects stay in use, so the region no longer follows the taskbar.
+                                        Logger.OnChange(regionLogKey, LogLevel.Warn, $"Taskbar {current}: new rects rejected ({rejectReason}), keeping the old ones; new: {Taskbar.DescribeRects(newTaskbar)}; kept: {Taskbar.DescribeRects(taskbars[current])}");
                                     }
                                 }
                             }
@@ -340,11 +347,7 @@ namespace RoundedTB
                     // Anything escaping here is swallowed by BackgroundWorker and handed to
                     // RunWorkerCompleted, which silently ends the loop - so log it and let
                     // MainWindow's RunWorkerCompleted handler restart us.
-                    mw.interaction.AddLog(ex.Message);
-                    if (ex.InnerException != null)
-                    {
-                        mw.interaction.AddLog(ex.InnerException.Message);
-                    }
+                    Logger.Error($"Taskbar worker failed: {ex}");
                     Debug.WriteLine($"Taskbar worker failed: {ex}");
                     throw;
                 }
@@ -399,7 +402,7 @@ namespace RoundedTB
             if (regenBackoffTicks >= RegenBackoffMaxTicks && !regenDegraded)
             {
                 regenDegraded = true;
-                mw.interaction.AddLog("Taskbar handles unavailable - retrying slowly.");
+                Logger.Warn("Taskbar handles unavailable - retrying slowly.");
                 Debug.WriteLine("Taskbar handles unavailable - retrying slowly");
                 mw.SetTrayStatus("RoundedTB - waiting for the taskbar...");
             }

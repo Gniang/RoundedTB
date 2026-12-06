@@ -415,19 +415,21 @@ namespace RoundedTB
         /// <returns>
         /// A bool indicating if the update is valid.
         /// </returns>
-        public static bool CheckDynamicUpdateIsValid(Types.Taskbar currentTB, Types.Taskbar newTB)
+        public static bool CheckDynamicUpdateIsValid(Types.Taskbar currentTB, Types.Taskbar newTB, out string rejectReason)
         {
             // REMINDER: newTB will only have rect & hwnd info. Everything else will be null.
 
             // Check if either of the supplied taskbars are null
             if (currentTB == null || newTB == null)
             {
+                rejectReason = "taskbar is null";
                 return false;
             }
 
             // Check if the taskbar handles are different
             if (currentTB.TaskbarHwnd != newTB.TaskbarHwnd)
             {
+                rejectReason = "taskbar handle changed";
                 return false;
             }
 
@@ -437,26 +439,43 @@ namespace RoundedTB
 
             if (newTB.AppListRect.Right >= newTB.TrayRect.Left && newTB.TrayRect.Left != 0)
             {
+                rejectReason = $"app list right {newTB.AppListRect.Right} reaches tray left {newTB.TrayRect.Left}";
                 return false;
             }
 
             if (newAppListWidth == newTB.TrayRect.Left && newTB.TrayRect.Left != 0)
             {
+                rejectReason = $"app list width {newAppListWidth} equals tray left {newTB.TrayRect.Left}";
                 return false;
             }
 
             if (newAppListWidth <= 20 * currentTB.ScaleFactor && newAppListWidth != 0)
             {
+                rejectReason = $"app list width {newAppListWidth} is at most 20 x scale {currentTB.ScaleFactor}";
                 return false;
             }
 
             if (newAppListWidth >= newTB.TaskbarRect.Right - newTB.TaskbarRect.Left && newAppListWidth != 0)
             {
+                rejectReason = $"app list width {newAppListWidth} is at least the taskbar width {newTB.TaskbarRect.Right - newTB.TaskbarRect.Left}";
                 return false;
             }
 
             Debug.WriteLine($"Old width: {currentAppListWidth}\nNew width: {newAppListWidth}");
+            rejectReason = null;
             return true;
+        }
+
+        /// <summary>One-line summary of a taskbar's rects for the log.</summary>
+        public static string DescribeRects(Types.Taskbar taskbar)
+        {
+            return $"taskbar {FormatRect(taskbar.TaskbarRect)}, tray {FormatRect(taskbar.TrayRect)}, " +
+                $"app list {FormatRect(taskbar.AppListRect)} from {(taskbar.AppListRectFromXaml ? "XAML" : "window")}";
+        }
+
+        public static string FormatRect(LocalPInvoke.RECT rect)
+        {
+            return $"[{rect.Left},{rect.Top} - {rect.Right},{rect.Bottom}]";
         }
 
 
@@ -579,6 +598,17 @@ namespace RoundedTB
             //{
             //    TaskbarShouldBeFilled(tb.TaskbarHwnd);
             //}
+
+            // Regeneration can repeat while Explorer is down, so only a changed layout is logged.
+            StringBuilder found = new StringBuilder($"Found {retVal.Count} taskbar(s):");
+            for (int n = 0; n < retVal.Count; n++)
+            {
+                Types.Taskbar tb = retVal[n];
+                found.Append($"\n  {n}: {(tb.IsSecondary ? "secondary" : "main")}, scale {tb.ScaleFactor}, " +
+                    $"app list window {(tb.AppListHwnd != IntPtr.Zero ? "found" : "missing")}, " +
+                    $"XAML taskbar frame {(tb.AppListXaml?.HasTaskbarFrame == true ? "found" : "missing")}; {DescribeRects(tb)}");
+            }
+            Logger.OnChange("taskbars", LogLevel.Info, found.ToString());
             return retVal;
         }
 

@@ -59,7 +59,7 @@ namespace RoundedTB
                 // An empty or corrupt config file must not prevent the app from starting. Start over
                 // from the defaults, since population may have stopped part-way through.
                 Debug.WriteLine($"Failed to read settings, falling back to defaults: {ex.Message}");
-                AddLog($"Failed to read settings, falling back to defaults: {ex.Message}");
+                Logger.Warn($"Failed to read settings, falling back to defaults: {ex.Message}");
                 settings = CreateDefaultSettings(mw.isWindows11);
                 rawSettings = null;
             }
@@ -163,7 +163,7 @@ namespace RoundedTB
             catch (Exception ex)
             {
                 Debug.WriteLine($"Failed to write settings: {ex.Message}");
-                AddLog($"Failed to write settings: {ex.Message}");
+                Logger.Error($"Failed to write settings: {ex.Message}");
                 try
                 {
                     if (File.Exists(tempPath))
@@ -255,7 +255,7 @@ namespace RoundedTB
                 return;
             }
 
-            // Only the config is worth carrying over - the log is truncated on every launch anyway.
+            // Only the config is worth carrying over - the log is rotated on every launch anyway.
             CopyLegacyFile(LegacyFilePath("rtb.json"), mw.configPath);
         }
 
@@ -285,22 +285,15 @@ namespace RoundedTB
             catch (Exception ex)
             {
                 Debug.WriteLine($"Failed to copy {legacyPath}: {ex.Message}");
-                AddLog($"Failed to copy {legacyPath}: {ex.Message}");
+                Logger.Warn($"Failed to copy {legacyPath}: {ex.Message}");
             }
         }
 
         public void FileSystem()
         {
+            // Start the log first so that the settings migration below is recorded too.
+            Logger.Init(mw.logPath);
             EnsureSettingsLocation();
-
-            try
-            {
-                File.Create(mw.logPath).Close();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Failed to create log file: {ex.Message}");
-            }
 
             bool configUsable = false;
             try
@@ -333,8 +326,7 @@ namespace RoundedTB
 
         public void AddLog(string message)
         {
-            //m = $"[{DateTime.Now}] {message}\n";
-            //File.AppendAllText(mw.logPath, m);
+            Logger.Info(message);
         }
 
         public static bool IsTranslucentTBRunning()

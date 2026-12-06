@@ -52,6 +52,10 @@ namespace RoundedTB
 
             public bool ReloadRequired => (AppListXaml.appListXamlAlreadyExists && this._taskbarFrame == null);
 
+            public bool HasTaskbarFrame => _taskbarFrame != null;
+
+            private string LogKey => $"xaml.{_hwndTaskbarMain.ToInt64():X}";
+
             public AppListXaml(IntPtr hwndTaskbarMain)
             {
                 this._hwndTaskbarMain = hwndTaskbarMain;
@@ -59,16 +63,29 @@ namespace RoundedTB
                 _taskbarFrame = GetTaskbarFrameElement(this._hwndTaskbarMain, this._uia);
             }
 
-            private static IUIAutomationElement? GetTaskbarFrameElement(IntPtr hwndTaskbarMain, IUIAutomation uia)
+            /// <summary>
+            /// Finds the XAML TaskbarFrame element of a taskbar window. <paramref name="forDiagnostics"/>
+            /// keeps a diagnostics dump from logging or from changing the reload bookkeeping.
+            /// </summary>
+            internal static IUIAutomationElement? GetTaskbarFrameElement(IntPtr hwndTaskbarMain, IUIAutomation uia, bool forDiagnostics = false)
             {
+                string logKey = $"xaml.frame.{hwndTaskbarMain.ToInt64():X}";
                 IntPtr hwndDesktopXamlSrc = LocalPInvoke.FindWindowExA(hwndTaskbarMain, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null);
                 if (hwndDesktopXamlSrc == IntPtr.Zero)
                 {
+                    if (!forDiagnostics)
+                    {
+                        Logger.OnChange(logKey, LogLevel.Warn, $"Taskbar {hwndTaskbarMain.ToInt64():X}: no DesktopWindowContentBridge window, app list falls back to its window rect");
+                    }
                     return null;
                 }
                 IntPtr hwndWindowCls = LocalPInvoke.FindWindowExA(hwndDesktopXamlSrc, IntPtr.Zero, "Windows.UI.Input.InputSite.WindowClass", null);
                 if (hwndWindowCls == IntPtr.Zero)
                 {
+                    if (!forDiagnostics)
+                    {
+                        Logger.OnChange(logKey, LogLevel.Warn, $"Taskbar {hwndTaskbarMain.ToInt64():X}: no InputSite window, app list falls back to its window rect");
+                    }
                     return null;
                 }
                 IUIAutomationElement taskEle = uia.ElementFromHandle(hwndWindowCls);
@@ -77,7 +94,12 @@ namespace RoundedTB
 
                 Marshal.ReleaseComObject(con);
                 Marshal.ReleaseComObject(taskEle);
-                AppListXaml.appListXamlAlreadyExists = true;
+                if (!forDiagnostics)
+                {
+                    AppListXaml.appListXamlAlreadyExists = true;
+                    Logger.OnChange(logKey, taskFrameEle == null ? LogLevel.Warn : LogLevel.Info,
+                        $"Taskbar {hwndTaskbarMain.ToInt64():X}: XAML TaskbarFrame {(taskFrameEle == null ? "not found, app list falls back to its window rect" : "found")}");
+                }
                 return taskFrameEle;
             }
 
@@ -116,6 +138,7 @@ namespace RoundedTB
                     int len = children.Length;
                     if (len == 0)
                     {
+                        Logger.OnChange(LogKey, LogLevel.Warn, $"Taskbar {_hwndTaskbarMain.ToInt64():X}: XAML TaskbarFrame has no children, app list falls back to its window rect");
                         return null;
                     }
 
@@ -145,6 +168,7 @@ namespace RoundedTB
                     }
                     if (leftRect == null || rightRect == null)
                     {
+                        Logger.OnChange(LogKey, LogLevel.Warn, $"Taskbar {_hwndTaskbarMain.ToInt64():X}: XAML TaskbarFrame has only the Widgets button, app list falls back to its window rect");
                         return null;
                     }
 
@@ -155,12 +179,13 @@ namespace RoundedTB
                         Right = (int)rightRect.Value.right,
                         Bottom = (int)leftRect.Value.bottom,
                     };
+                    Logger.OnChange(LogKey, LogLevel.Debug, $"Taskbar {_hwndTaskbarMain.ToInt64():X}: app list measured from {len} XAML children");
                     return rect;
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // TODO: write log.
                     // An error occurs at here, the AppListXaml object will be recreated, so not reqire actions.
+                    Logger.OnChange(LogKey, LogLevel.Warn, $"Taskbar {_hwndTaskbarMain.ToInt64():X}: reading the XAML app list failed ({ex.GetType().Name}: {ex.Message})");
                     return null;
                 }
                 finally

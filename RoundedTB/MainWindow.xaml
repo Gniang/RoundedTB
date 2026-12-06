@@ -28,6 +28,7 @@
                     <CheckBox x:Name ="StartupCheckBox" Content="Run at startup" Click="Startup_Clicked"/>
                     <MenuItem x:Name="DebugMenuItem" Header="Debug" Visibility ="Hidden" Click="DebugMenuItem_Click" Height="0"/>
                     <MenuItem x:Name ="ShowMenuItem" Header="Show RoundedTB" Click="ShowMenuItem_Click"/>
+                    <MenuItem x:Name ="DiagnosticsMenuItem" Header="Save diagnostics..." Click="DiagnosticsMenuItem_Click"/>
                     <MenuItem x:Name ="CloseMenuItem" Header="Close RoundedTB" Click="CloseMenuItem_Click"/>
                 </ContextMenu>
             </wpfui:TitleBar.NotifyIconMenu>

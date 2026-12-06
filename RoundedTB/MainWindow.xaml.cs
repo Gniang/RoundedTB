@@ -496,7 +496,7 @@ namespace RoundedTB
 
             if (e.Error != null)
             {
-                interaction.AddLog($"Taskbar worker faulted: {e.Error}");
+                Logger.Warn("Taskbar worker stopped by the error above - restarting it.");
                 Debug.WriteLine($"Taskbar worker faulted: {e.Error}");
             }
 
@@ -509,7 +509,7 @@ namespace RoundedTB
 
             if (workerRestartCount >= MaxWorkerRestarts)
             {
-                interaction.AddLog("Taskbar worker restarted too often - giving up.");
+                Logger.Error("Taskbar worker restarted too often - giving up.");
                 Debug.WriteLine("Taskbar worker restarted too often - giving up");
                 SetTrayStatus("RoundedTB - stopped after repeated errors");
                 return;
@@ -529,7 +529,7 @@ namespace RoundedTB
                 }
                 catch (Exception ex)
                 {
-                    interaction.AddLog($"Failed to restart taskbar worker: {ex.Message}");
+                    Logger.Error($"Failed to restart taskbar worker: {ex.Message}");
                     Debug.WriteLine($"Failed to restart taskbar worker: {ex.Message}");
                 }
             }));
@@ -765,6 +765,24 @@ namespace RoundedTB
             if (!isAlreadyRunning)
             {
                 interaction.WriteJSON();
+            }
+        }
+
+        /// <summary>
+        /// Saves a diagnostics report next to the log and shows it in Explorer, ready to attach to an issue.
+        /// Runs off the UI thread: the UI Automation calls into Explorer can take a moment.
+        /// </summary>
+        private async void DiagnosticsMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string path = await Task.Run(() => Diagnostics.Save(this));
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"Failed to save diagnostics: {ex}");
+                MessageBox.Show($"Failed to save diagnostics:\n{ex.Message}","RoundedTB", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
