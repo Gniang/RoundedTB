@@ -267,6 +267,11 @@ namespace RoundedTB
             public int MarginLeft { get; set; }
             public int MarginBottom { get; set; }
             public int MarginRight { get; set; }
+
+            public override string ToString()
+            {
+                return $"radius {CornerRadius}, margin top {MarginTop} left {MarginLeft} bottom {MarginBottom} right {MarginRight}";
+            }
         }
 
         public enum TrayMode
